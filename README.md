@@ -26,6 +26,11 @@
 
 ## Veri Seti ve Eğitim Ortamı
 
+- **Veri Seti Kaynağı:** [PC Parts Images Dataset [Classification]](https://www.kaggle.com/datasets/asaniczka/pc-parts-images-dataset-classification) — **asaniczka** (Kaggle)
+- **Veri Seti Lisansı ve Telif Hakkı (Copyright):**
+  - Veri seti **Open Data Commons Attribution License (ODC-By v1.0)** lisansı altında yayımlanmıştır.
+  - ODC-By koşulları uyarınca veri seti paylaşılabilir ve uyarlanabilir; ancak oluşturucuya (`asaniczka`) ve Kaggle veri seti sayfasına atıf yapılması zorunludur.
+  - Görseller Google Görseller üzerinden derlendiği için bireysel görsellere ait üçüncü taraf telif hakları saklı kalabilir; veri seti bu projede yalnızca eğitim/akademik amaçlı kullanılmıştır.
 - Veri Seti Klasörü (`data/`): 14 farklı bilgisayar donanımı / çevre birimi kategorisinde toplam **3.279** görsel (~34,71 MB) içerir
 - Veri Bölünmesi: %80 Eğitim / %20 Doğrulama (`TrainTestSplit`)
 - Model Mimarisi: `MobilenetV2` (30 Epoch, Batch Size: 10, Learning Rate: `0.01`)
