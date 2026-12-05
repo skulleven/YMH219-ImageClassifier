@@ -10,6 +10,7 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.ML" Version="6.0.0" />
+    <PackageReference Include="Microsoft.ML.Vision" Version="6.0.0" />
     <PackageReference Include="Microsoft.OData.ModelBuilder" Version="3.0.0" />
   </ItemGroup>
 
