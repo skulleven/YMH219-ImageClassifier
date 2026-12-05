@@ -28,15 +28,37 @@ namespace ImageClassifier
             }
         }
 
-        private void button3_Click(object sender, EventArgs e) // Train Model
+        private async void button3_Click(object sender, EventArgs e) // Train Model
         {
             using FolderBrowserDialog fbd = new FolderBrowserDialog
             {
                 Description = "Select the dataset folder"
             };
-            if (fbd.ShowDialog() == DialogResult.OK)
+            if (fbd.ShowDialog() != DialogResult.OK)
+                return;
+
+            button3.Enabled = false;
+            button1.Enabled = false;
+            label1.MaximumSize = new Size(279, 30);
+
+            var progress = new Progress<string>(status =>
             {
-                _classifier.TrainAndSaveModel(fbd.SelectedPath, "model.zip");
+                label1.Text = $"Durum: {status}";
+            });
+
+            try
+            {
+                await _classifier.TrainAndSaveModelAsync(fbd.SelectedPath, "model.zip", progress);
+            }
+            catch (Exception ex)
+            {
+                label1.Text = $"Durum: Hata - {ex.Message}";
+                MessageBox.Show($"Model eğitilirken hata oluştu: {ex.Message}", "Hata", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            finally
+            {
+                button3.Enabled = true;
+                button1.Enabled = true;
             }
         }
 

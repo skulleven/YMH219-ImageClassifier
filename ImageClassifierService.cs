@@ -94,41 +94,109 @@ namespace ImageClassifier
             _mlContext = new MLContext(seed: 1);
         }
 
-        // Veri seti klasöründen modeli eğitip .zip olarak kaydeder
-        public void TrainAndSaveModel(string datasetFolderPath, string modelSavePath)
+        // Veri seti klasöründen modeli asenkron olarak eğitip .zip olarak kaydeder
+        public Task TrainAndSaveModelAsync(
+            string datasetFolderPath,
+            string modelSavePath,
+            IProgress<string>? progress = null,
+            CancellationToken cancellationToken = default)
         {
-            var images = LoadImagesFromDirectory(datasetFolderPath);
+            return Task.Run(() => TrainAndSaveModel(datasetFolderPath, modelSavePath, progress, cancellationToken), cancellationToken);
+        }
+
+        // Veri seti klasöründen modeli eğitip .zip olarak kaydeder
+        public void TrainAndSaveModel(
+            string datasetFolderPath,
+            string modelSavePath,
+            IProgress<string>? progress = null,
+            CancellationToken cancellationToken = default)
+        {
+            progress?.Report("Görseller klasörden taranıyor...");
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var images = LoadImagesFromDirectory(datasetFolderPath).ToList();
+            if (images.Count == 0)
+                throw new InvalidOperationException("Seçilen klasörde desteklenen bir görsel (.jpg, .jpeg, .png) bulunamadı.");
+
+            int classCount = images.Select(i => i.Label).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+            progress?.Report($"{images.Count} görsel ({classCount} sınıf) bulundu. Veri seti oluşturuluyor...");
+            cancellationToken.ThrowIfCancellationRequested();
+
             IDataView fullData = _mlContext.Data.LoadFromEnumerable(images);
-            var shuffledData = _mlContext.Data.ShuffleRows(fullData);
+
+            progress?.Report("Veri seti karıştırılıyor...");
+            IDataView shuffledData = _mlContext.Data.ShuffleRows(fullData);
+            cancellationToken.ThrowIfCancellationRequested();
+
+            // Görsel dosyalarını ham byte dizisi olarak "Image" sütununa yükle
+            progress?.Report("Görseller yükleme hattına ekleniyor...");
+            var imageLoaderTransformer = _mlContext.Transforms
+                .LoadRawImageBytes(
+                    outputColumnName: "Image",
+                    imageFolder: null,
+                    inputColumnName: nameof(ImageData.ImagePath))
+                .Fit(shuffledData);
+
+            IDataView dataWithImages = imageLoaderTransformer.Transform(shuffledData);
+            cancellationToken.ThrowIfCancellationRequested();
+
+            // Etiketleri tek bir eşleme ile anahtara dönüştür (eğitim ve doğrulama setleri aynı anahtarları paylaşsın)
+            progress?.Report("Sınıf etiketleri anahtarlara dönüştürülüyor...");
+            var labelKeyTransformer = _mlContext.Transforms.Conversion
+                .MapValueToKey(
+                    inputColumnName: nameof(ImageData.Label),
+                    outputColumnName: "LabelAsKey")
+                .Fit(dataWithImages);
+
+            IDataView preprocessedData = labelKeyTransformer.Transform(dataWithImages);
+            cancellationToken.ThrowIfCancellationRequested();
 
             // %80 Eğitim, %20 Doğrulama olarak ayır
-            var trainTestSplit = _mlContext.Data.TrainTestSplit(shuffledData, testFraction: 0.2);
+            progress?.Report("Veri seti %80 eğitim / %20 doğrulama olarak ayrılıyor...");
+            var trainTestSplit = _mlContext.Data.TrainTestSplit(preprocessedData, testFraction: 0.2);
+            IDataView trainData = trainTestSplit.TrainSet;
+            IDataView validationData = trainTestSplit.TestSet;
+            cancellationToken.ThrowIfCancellationRequested();
 
-            var preprocessingPipeline = _mlContext.Transforms.Conversion
-                .MapValueToKey(
-                    inputColumnName: "Label",
-                    outputColumnName: "LabelAsKey");
-
-            IDataView trainData = preprocessingPipeline.Fit(trainTestSplit.TrainSet).Transform(trainTestSplit.TrainSet);
-            IDataView validationData = preprocessingPipeline.Fit(trainTestSplit.TestSet).Transform(trainTestSplit.TestSet);
-
+            const int totalEpochs = 30;
             var options = new ImageClassificationTrainer.Options()
             {
                 FeatureColumnName = "Image",
                 LabelColumnName = "LabelAsKey",
                 Arch = ImageClassificationTrainer.Architecture.MobilenetV2,
-                Epoch = 30,
+                Epoch = totalEpochs,
                 BatchSize = 10,
                 LearningRate = 0.01f,
-                ValidationSet = validationData
+                ValidationSet = validationData,
+                MetricsCallback = metrics =>
+                {
+                    if (metrics.Bottleneck != null)
+                    {
+                        progress?.Report($"Özellik çıkarımı ({metrics.Bottleneck.DatasetUsed}): Görsel #{metrics.Bottleneck.Index}");
+                    }
+                    else if (metrics.Train != null)
+                    {
+                        progress?.Report($"Eğitim ({metrics.Train.DatasetUsed}) - Epoch {metrics.Train.Epoch}/{totalEpochs} | Doğruluk: %{metrics.Train.Accuracy * 100:F1} | Kayıp: {metrics.Train.CrossEntropy:F4}");
+                    }
+                }
             };
 
             var trainingPipeline = _mlContext.MulticlassClassification.Trainers.ImageClassification(options)
                 .Append(_mlContext.Transforms.Conversion.MapKeyToValue("PredictedLabel"));
 
-            _trainedModel = trainingPipeline.Fit(trainData);
-            _mlContext.Model.Save(_trainedModel, trainData.Schema, modelSavePath);
+            progress?.Report("Model eğitimi başlatılıyor (MobilenetV2)...");
+            ITransformer trainedClassifier = trainingPipeline.Fit(trainData);
+            cancellationToken.ThrowIfCancellationRequested();
+
+            // Kaydedilen model doğrudan ImagePath ile tahmin yapabilsin diye görsel yükleyiciyi modele ekle
+            progress?.Report("Model diske kaydediliyor...");
+            _trainedModel = imageLoaderTransformer.Append(trainedClassifier);
+            _mlContext.Model.Save(_trainedModel, shuffledData.Schema, modelSavePath);
+
+            progress?.Report("Tahmin motoru hazırlanıyor...");
             _predictionEngine = _mlContext.Model.CreatePredictionEngine<ImageData, ImagePrediction>(_trainedModel);
+
+            progress?.Report($"Eğitim tamamlandı! ({images.Count} görsel, {classCount} sınıf)");
         }
 
         // Kaydedilmiş .zip modelini yükler
