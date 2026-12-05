@@ -56,6 +56,8 @@
 ---
 
 ## Ekran Görüntüleri
+<img width="661" height="429" alt="image" src="https://github.com/user-attachments/assets/e0f895e0-29e3-4869-b374-92ccee007376" />
+<img width="697" height="416" alt="image" src="https://github.com/user-attachments/assets/c884376a-355f-4fa3-a532-85c347e4287a" />
 
 ---
 
