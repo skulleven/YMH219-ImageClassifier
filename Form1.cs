@@ -30,12 +30,51 @@ namespace ImageClassifier
 
         private void button3_Click(object sender, EventArgs e) // Train Model
         {
-
+            using FolderBrowserDialog fbd = new FolderBrowserDialog
+            {
+                Description = "Select the dataset folder"
+            };
+            if (fbd.ShowDialog() == DialogResult.OK)
+            {
+                _classifier.TrainAndSaveModel(fbd.SelectedPath, "model.zip");
+            }
         }
 
         private void button1_Click(object sender, EventArgs e) // Select File
         {
+            using OpenFileDialog ofd = new OpenFileDialog
+            {
+                Title = "Select an image file",
+                Filter = "Image Files|*.jpg;*.jpeg;*.png;*.bmp;*.gif|All Files|*.*"
+            };
+            if (ofd.ShowDialog() != DialogResult.OK)
+                return;
 
+            try
+            {
+                // 1. Modelden tahmini ve tüm skorları al
+                var (label, confidence, allScores) = _classifier.Predict(ofd.FileName);
+
+                // 2. Çerçeveli ve yazılı yeni görseli oluştur
+                Bitmap framedImage = ImageAnnotator.DrawPredictionOverlay(ofd.FileName, label, confidence);
+
+                // 3. Önceki görseli bellekten temizleyip yenisini PictureBox'a ata
+                pictureBox1.Image?.Dispose();
+                pictureBox1.Image = framedImage;
+
+                // 4. Arayüz etiketlerini güncelle
+                label1.Text = $"Tahmin: {label} (Emin Olma Oranı: %{confidence * 100:F2})";
+
+                listBox1.Items.Clear();
+                foreach (var item in allScores.OrderByDescending(x => x.Value))
+                {
+                    listBox1.Items.Add($"{item.Key}: %{item.Value * 100:F2}");
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Görüntü işlenirken hata oluştu: {ex.Message}", "Hata", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
         }
     }
 }
