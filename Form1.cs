@@ -17,6 +17,7 @@ namespace ImageClassifier
             try
             {
                 _classifier.LoadModel("model.zip");
+                label1.Text = "Durum: Model (model.zip) yüklendi.";
             }
             catch (FileNotFoundException ex)
             {
